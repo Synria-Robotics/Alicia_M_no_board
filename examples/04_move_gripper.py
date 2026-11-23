@@ -22,7 +22,7 @@ def main(args: argparse.Namespace) -> None:
         robot.gripper.open()
         time.sleep(0.5)
         print(f"open  gripper={_fmt_gripper(robot.gripper.value)}")
-        result = robot.gripper.close()
+        result = robot.gripper.close(args.speed)
         print(f"grasp={result}")
         print(f"closed gripper={_fmt_gripper(robot.gripper.value)}")
     finally:
