@@ -227,9 +227,8 @@ impl PyRobot {
             .map_err(map_err)
     }
 
-    #[pyo3(signature = (speed=100.0))]
-    fn gripper_close(&mut self, py: Python<'_>, speed: f64) -> PyResult<PyObject> {
-        let result = self.inner_mut()?.close_gripper(speed).map_err(map_err)?;
+    fn gripper_close(&mut self, py: Python<'_>) -> PyResult<PyObject> {
+        let result = self.inner_mut()?.close_gripper().map_err(map_err)?;
         grasp_to_py(py, &result)
     }
 

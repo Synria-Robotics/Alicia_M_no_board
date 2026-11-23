@@ -1,4 +1,4 @@
 # PyO3 build scripts need a real Python interpreter at compile time.
 # Prefer the PTI_vial venv when present; override with env PYO3_PYTHON.
 [env]
-PYO3_PYTHON = { value = "/home/ubuntu/miniconda3/envs/alicia-m/bin/python", force = false }
+PYO3_PYTHON = { value = "/home/ubuntu/Github/PTI_vial/.venv/bin/python", force = false }

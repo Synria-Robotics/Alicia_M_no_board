@@ -38,13 +38,12 @@ cargo test -p alicia_m_can
 
 Requires `python3-dev` (Ubuntu: `sudo apt install python3-dev`).
 
-Use the `alicia-m` conda environment:
+Use the PTI_vial venv (not conda):
 
 ```bash
-source /home/ubuntu/miniconda3/etc/profile.d/conda.sh
-conda activate alicia-m
+source /home/ubuntu/Github/PTI_vial/.venv/bin/activate
 pip install maturin
-export PYO3_PYTHON=/home/ubuntu/miniconda3/envs/alicia-m/bin/python
+export PYO3_PYTHON=/home/ubuntu/Github/PTI_vial/.venv/bin/python
 cd /home/ubuntu/Synria/Alicia_M_no_board
 maturin develop
 ```
