@@ -9,8 +9,9 @@ class Gripper:
     def __init__(self, native: Any) -> None:
         self._native = native
 
-    def close(self) -> dict[str, Any]:
-        return dict(self._native.gripper_close())
+    def close(self, speed: float = 100.0) -> dict[str, Any]:
+        """Close until contact. ``speed`` is the shared 0–400 command."""
+        return dict(self._native.gripper_close(float(speed)))
 
     def open(self, target: float = 1000.0) -> None:
         self._native.gripper_open(float(target))

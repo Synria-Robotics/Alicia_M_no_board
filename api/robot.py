@@ -131,6 +131,36 @@ class Robot:
     def enabled(self) -> bool:
         return bool(self._robot.enabled())
 
+    def enable(self) -> None:
+        self._robot.enable()
+
+    def disable(self) -> None:
+        self._robot.disable()
+
+    def go_home(self, speed: float = 40.0) -> None:
+        self._robot.go_home(float(speed))
+
+    def get_control_loop_stats(self) -> dict[str, Any]:
+        return dict(self._robot.get_control_loop_stats())
+
+    def get_arm_mit_gains(self) -> tuple[list[float], list[float]]:
+        kp, kd = self._robot.get_arm_mit_gains()
+        return list(kp), list(kd)
+
+    def set_arm_mit_gains(
+        self, kp: Sequence[float] | None = None, kd: Sequence[float] | None = None
+    ) -> None:
+        self._robot.set_arm_mit_gains(
+            None if kp is None else [float(v) for v in kp],
+            None if kd is None else [float(v) for v in kd],
+        )
+
+    def get_arm_state(self, request_feedback: bool = True) -> Any:
+        return self._robot.get_arm_state(bool(request_feedback))
+
+    def get_commanded_joints(self) -> list[float]:
+        return list(self._robot.get_commanded_joints())
+
     def get_robot_state(self, info_type: str = "joint") -> Any:
         joints = self._robot.get_joint_positions()
         if info_type == "joint":
@@ -183,7 +213,7 @@ class Robot:
         base = self.get_pose()
         q = [float(v) for v in base["quaternion_xyzw"]]
         p = [float(v) for v in base["position"]]
-        contact = self.gripper.close()
+        contact = self.gripper.close(close_speed)
         if not contact["success"]:
             return {"ok": False, "stage": "grasp", "reason": contact["reason"], "contact": contact}
         target = [p[0], p[1], p[2] + lift_height_m, *q]
