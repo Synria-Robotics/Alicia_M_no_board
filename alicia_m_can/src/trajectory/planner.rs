@@ -120,7 +120,40 @@ impl JointTrajectoryPlanner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trajectory::limits::TrajectoryLimits;
+    use crate::trajectory::limits::{build_trajectory_limits_from_vlim, TrajectoryLimits};
+
+    #[test]
+    fn fine_alignment_step_keeps_joint_two_positive() {
+        // Recorded PTI alignment request: joint 2 +0.95 deg, joint 4 -0.38 deg.
+        // Speed 60 on the arx_cam profile gives a 0.75 rad/s joint limit.
+        let goal_deg: [f64; 6] = [0.19, 0.95, -0.29, -0.38, -0.26, 0.20];
+        let goal: Vec<f64> = goal_deg.iter().map(|value| value.to_radians()).collect();
+        let start = vec![0.0; 6];
+        let limits = build_trajectory_limits_from_vlim(6, 0.75, &[], None, None);
+        let mut planner = JointTrajectoryPlanner::new(&start, &goal, &[], &limits, 500.0).unwrap();
+        let mut finished_at = None;
+        let mut last_joint_two = 0.0;
+        for step in 1..=750 {
+            let (q, _, done) = planner.step().unwrap();
+            assert!(
+                q[1] >= last_joint_two - 1e-9,
+                "joint 2 reversed at step {step}"
+            );
+            assert!(q[3] <= 1e-9, "joint 4 changed sign at step {step}");
+            last_joint_two = q[1];
+            if done {
+                finished_at = Some(step);
+                for (actual, desired) in q.iter().zip(goal.iter()) {
+                    assert!((actual - desired).abs() < 1e-6);
+                }
+                break;
+            }
+        }
+        assert!(
+            finished_at.is_some(),
+            "small trajectory exceeded 1.5 seconds"
+        );
+    }
 
     #[test]
     fn reaches_goal_with_zero_terminal_velocity() {

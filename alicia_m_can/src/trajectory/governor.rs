@@ -144,6 +144,16 @@ mod tests {
     }
 
     #[test]
+    fn loaded_pti_joint_two_step_is_not_governor_limited() {
+        // Measured near the failed PTI pose: gravity model ~7.17 Nm, motor
+        // torque ~7.43 Nm. The requested +0.95 deg is below the MIT budget.
+        let mut gov = ReferenceGovernor::from_joint_configs(&[test_joint("4340P", 225.0)], 0.8);
+        let request = 0.95_f64.to_radians();
+        let (q_send, _) = gov.apply(&[request], &[0.0], &[0.0], Some(&[7.17]), 0.002);
+        assert!((q_send[0] - request).abs() < 1e-9);
+    }
+
+    #[test]
     fn dq_scales_with_alpha_when_q_limited() {
         let mut gov = ReferenceGovernor::from_joint_configs(&[test_joint("4340P", 120.0)], 0.8);
         let q_meas = vec![0.0];
