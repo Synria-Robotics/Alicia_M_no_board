@@ -37,8 +37,8 @@ joints:
     feedback_id: 0x11
     model: "4340P"
     MIT:
-      kp: 180.0
-      kd: 4.5
+      kp: 270.0
+      kd: 3.4
     POS_VEL:
       vel_kp: 0.0125
       vel_ki: 0.004
@@ -51,8 +51,8 @@ joints:
     feedback_id: 0x12
     model: "4340P"
     MIT:
-      kp: 225.0
-      kd: 2.0
+      kp: 337.5
+      kd: 2.5
     POS_VEL:
       vel_kp: 0.0125
       vel_ki: 0.004
@@ -65,8 +65,8 @@ joints:
     feedback_id: 0x13
     model: "4340P"
     MIT:
-      kp: 281.2
-      kd: 4.5
+      kp: 421.8
+      kd: 2.2
     POS_VEL:
       vel_kp: 0.0125
       vel_ki: 0.004
@@ -79,8 +79,8 @@ joints:
     feedback_id: 0x14
     model: "4310"
     MIT:
-      kp: 114.8
-      kd: 2.5
+      kp: 143.5
+      kd: 1.9
     POS_VEL:
       vel_kp: 0.0050
       vel_ki: 0.002
@@ -93,8 +93,8 @@ joints:
     feedback_id: 0x15
     model: "4310"
     MIT:
-      kp: 33.0
-      kd: 1.2
+      kp: 49.5
+      kd: 0.9
     POS_VEL:
       vel_kp: 0.0008
       vel_ki: 0.002
@@ -108,7 +108,7 @@ joints:
     model: "4310"
     MIT:
       kp: 54.0
-      kd: 2.0
+      kd: 1.0
     POS_VEL:
       vel_kp: 0.0008
       vel_ki: 0.002
