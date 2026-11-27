@@ -25,8 +25,31 @@ import math
 import signal
 import sys
 import time
+from pathlib import Path
+
+import yaml
 
 from common import add_robot_arguments, make_robot
+
+
+EXIT_KP_CONFIG = Path(__file__).resolve().parents[1] / (
+    "alicia_m_can/config/profiles/arx/alicia_m_can_dm.yaml"
+)
+
+
+def load_exit_mit_gains(path: Path) -> tuple[list[float], list[float]]:
+    """Load the production arm MIT gains used during shutdown."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    joints = data.get("joints", []) if isinstance(data, dict) else []
+    arm_joints = [joint for joint in joints if str(joint.get("name", "")).startswith("joint")]
+    if len(arm_joints) < 6:
+        raise ValueError(f"expected 6 arm joints in {path}")
+    gains = [joint.get("MIT") for joint in arm_joints[:6]]
+    if any(not isinstance(gain, dict) for gain in gains):
+        raise ValueError(f"missing MIT gains in {path}")
+    kp = [float(gain["kp"]) for gain in gains]
+    kd = [float(gain["kd"]) for gain in gains]
+    return kp, kd
 
 
 def main() -> int:
@@ -78,8 +101,21 @@ def main() -> int:
             print(line, end="\r", flush=True)
             time.sleep(1.0 / max(args.log_hz, 0.1))
     finally:
-        # robot.disable()
-        robot.disconnect()
+        try:
+            # First freeze the reference at the actual pose. Otherwise the
+            # production Kp gains would pull the arm back to the startup q_des
+            # (which is near the mechanical zero for several joints).
+            state = robot.get_arm_state(True)
+            q_exit = list(state["arm"]["positions"][:6])
+            robot.hold_arm_joints(q_exit, speed=0.0)
+
+            # The float config has Kp=0. Switch to the production MIT gains
+            # only after the reference has been moved to the current pose.
+            exit_kp, exit_kd = load_exit_mit_gains(EXIT_KP_CONFIG)
+            robot.set_arm_mit_gains(exit_kp, exit_kd)
+            time.sleep(0.1)
+        except Exception as exc:
+            print(f"Shutdown gain switch failed: {exc}", file=sys.stderr)
         print()
 
         if err_history:
