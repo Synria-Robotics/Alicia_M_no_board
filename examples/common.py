@@ -18,9 +18,10 @@ from api.profiles import DEFAULT_PROFILE, PROFILE_NAMES, get_profile, load_gravi
 
 DEFAULT_PORT = "/dev/ttyACM0"
 DEFAULT_BAUD = 1_000_000
-# Fixed-camera eye-to-hand sweep used for the ARX extrinsic calibration.
-DEFAULT_POSES = Path("/home/ubuntu/Github/PTI_vial/data/poses.yaml")
-DEFAULT_POSE_KEY = "arx"
+# Recorded gravity-hold poses (absolute joint targets from point recorder).
+DEFAULT_POSES = Path(__file__).resolve().parent / "data" / "arx_gravity_hold_poses.yaml"
+DEFAULT_POSE_KEY = None
+DEFAULT_GRAVITY_POINTS = Path(__file__).resolve().parent / "data" / "arx_gravity_points.json"
 NUM_ARM_JOINTS = 6
 
 
@@ -104,6 +105,8 @@ def load_poses(path: Path = DEFAULT_POSES, key: str | None = DEFAULT_POSE_KEY) -
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if key and isinstance(data, dict) and isinstance(data.get(key), dict):
         data = data[key]
+    if isinstance(data, dict) and isinstance(data.get("poses"), list):
+        return [[float(v) for v in pose] for pose in data["poses"]]
     ref = data["ref"]
     poses = [list(ref)]
     for offset in data.get("offsets") or []:

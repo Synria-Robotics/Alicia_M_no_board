@@ -85,8 +85,10 @@ def step_positions(q_center: list[float], focus_joint: int, delta: float) -> tup
 def load_ref_pose(path: Path) -> list[float]:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     ref = data.get("ref")
+    if (not ref or len(ref) < 6) and isinstance(data.get("poses"), list) and data["poses"]:
+        ref = data["poses"][0]
     if not ref or len(ref) < 6:
-        raise SystemExit(f"Expected ref: [6 floats] in {path}")
+        raise SystemExit(f"Expected ref: [6 floats] or poses: [[...]] in {path}")
     return [float(v) for v in ref[:6]]
 
 

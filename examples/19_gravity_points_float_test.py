@@ -6,7 +6,7 @@ import argparse, json, math, signal, sys, time
 from pathlib import Path
 from argparse import Namespace
 
-from common import add_robot_arguments, make_robot, fmt_joints
+from common import DEFAULT_GRAVITY_POINTS, add_robot_arguments, make_robot, fmt_joints
 
 
 def with_float(args: Namespace, enabled: bool) -> Namespace:
@@ -17,7 +17,7 @@ def with_float(args: Namespace, enabled: bool) -> Namespace:
 
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--points", type=Path, default=Path("/tmp/arx_gravity_points.json"))
+    p.add_argument("--points", type=Path, default=DEFAULT_GRAVITY_POINTS)
     p.add_argument("--speed", type=float, default=20.0)
     p.add_argument("--sample-sec", type=float, default=3.0)
     p.add_argument("--sample-hz", type=float, default=10.0)
@@ -25,7 +25,7 @@ def main() -> int:
     p.add_argument("--max-drift", type=float, default=0.20)
     p.add_argument("--max-temp", type=float, default=65.0)
     p.add_argument("--limit-points", type=int, default=0)
-    p.add_argument("--report", type=Path, default=Path("/tmp/arx_gravity_float_report.json"))
+    p.add_argument("--report", type=Path, default=Path("/tmp/arx_cam_gravity_float_report.json"))
     add_robot_arguments(p)
     a = p.parse_args()
     stop = False

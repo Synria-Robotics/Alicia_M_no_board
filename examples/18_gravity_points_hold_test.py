@@ -5,19 +5,19 @@ from __future__ import annotations
 import argparse, json, math, signal, sys, time
 from pathlib import Path
 
-from common import add_robot_arguments, make_robot, fmt_joints
+from common import DEFAULT_GRAVITY_POINTS, add_robot_arguments, make_robot, fmt_joints
 
 
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--points", type=Path, default=Path("/tmp/arx_gravity_points.json"))
+    p.add_argument("--points", type=Path, default=DEFAULT_GRAVITY_POINTS)
     p.add_argument("--speed", type=float, default=20.0)
     p.add_argument("--settle-sec", type=float, default=2.0)
     p.add_argument("--sample-sec", type=float, default=3.0)
     p.add_argument("--sample-hz", type=float, default=10.0)
     p.add_argument("--motion-tolerance", type=float, default=0.03)
     p.add_argument("--max-temp", type=float, default=65.0)
-    p.add_argument("--report", type=Path, default=Path("/tmp/arx_gravity_hold_report.json"))
+    p.add_argument("--report", type=Path, default=Path("/tmp/arx_cam_gravity_hold_report.json"))
     add_robot_arguments(p)
     a = p.parse_args()
     stop = False

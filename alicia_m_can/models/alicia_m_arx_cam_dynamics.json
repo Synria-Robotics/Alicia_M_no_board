@@ -1,5 +1,5 @@
 {
-  "urdf": "/home/ubuntu/Alicia/Synria-Robot-Descriptions/synriard/urdf/Alicia_M_v1_2/Alicia_M_v1_2_follower_ARX_cam.urdf",
+  "urdf": "/home/ubuntu/Synria/Synria-Robot-Descriptions/synriard/urdf/Alicia_M_v1_2/Alicia_M_v1_2_follower_ARX_cam.urdf",
   "base_link": "base_link",
   "end_link": "tool0",
   "n_dof": 6,

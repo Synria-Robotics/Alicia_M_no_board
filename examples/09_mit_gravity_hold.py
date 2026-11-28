@@ -30,11 +30,7 @@ from pathlib import Path
 import yaml
 
 from common import add_robot_arguments, make_robot
-
-
-EXIT_KP_CONFIG = Path(__file__).resolve().parents[1] / (
-    "alicia_m_can/config/profiles/arx/alicia_m_can_dm.yaml"
-)
+from api.profiles import get_profile
 
 
 def load_exit_mit_gains(path: Path) -> tuple[list[float], list[float]]:
@@ -111,7 +107,7 @@ def main() -> int:
 
             # The float config has Kp=0. Switch to the production MIT gains
             # only after the reference has been moved to the current pose.
-            exit_kp, exit_kd = load_exit_mit_gains(EXIT_KP_CONFIG)
+            exit_kp, exit_kd = load_exit_mit_gains(get_profile(args.robot).dm_yaml)
             robot.set_arm_mit_gains(exit_kp, exit_kd)
             time.sleep(0.1)
         except Exception as exc:

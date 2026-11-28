@@ -9,7 +9,7 @@ joint_scales:
   - 1.0000  # joint1 / link1
   - 1.4500  # joint2 / link2 (kp=0 float test)
   - 1.0000  # joint3 / link3
-  - 1.0000  # joint4 / link4
+  - 1.1500  # joint4 / link4
   - 1.0000  # joint5 / link5
   - 1.0000  # joint6 / link6 (+ merged link7/8/tool0)
 
