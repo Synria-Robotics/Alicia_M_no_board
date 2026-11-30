@@ -54,6 +54,11 @@ struct LoopState {
     overwritten_commands: u64,
     overruns: u64,
     missed_deadlines: u64,
+    catching_up: bool,
+    q_des: Vec<f64>,
+    q_goal: Vec<f64>,
+    max_tick_gap_ms: f64,
+    max_arm_lock_ms: f64,
 }
 
 #[derive(Clone, Default)]
@@ -68,6 +73,7 @@ pub struct CommandRefreshLoop {
     gravity: Option<Arc<Mutex<GravityCompensator>>>,
     handle: Option<JoinHandle<()>>,
     feedback_handle: Option<JoinHandle<()>>,
+    feedback: Arc<Mutex<FeedbackSnapshot>>,
 }
 
 impl CommandRefreshLoop {
@@ -91,6 +97,11 @@ impl CommandRefreshLoop {
             overwritten_commands: 0,
             overruns: 0,
             missed_deadlines: 0,
+            catching_up: false,
+            q_des: initial_joints.clone(),
+            q_goal: initial_joints.clone(),
+            max_tick_gap_ms: 0.0,
+            max_arm_lock_ms: 0.0,
         }));
         let stop = Arc::new(Mutex::new(false));
         let feedback = Arc::new(Mutex::new(FeedbackSnapshot {
@@ -104,6 +115,7 @@ impl CommandRefreshLoop {
             gravity,
             handle: None,
             feedback_handle: Some(feedback_handle),
+            feedback: feedback.clone(),
         };
         loop_handle.spawn(
             arm,
@@ -154,9 +166,13 @@ impl CommandRefreshLoop {
                 let mut tau_ff_cache: Option<Vec<f64>> = None;
                 let mut last_feedback_at = std::time::Instant::now();
                 let feedback_period = Duration::from_millis(20);
-                let mut next_tick = std::time::Instant::now() + period;
+                let mut last_tick = std::time::Instant::now();
+                let mut next_tick = last_tick + period;
 
                 while !*loop_stop.lock().unwrap() {
+                    let tick_now = std::time::Instant::now();
+                    let tick_gap_ms = tick_now.duration_since(last_tick).as_secs_f64() * 1000.0;
+                    last_tick = tick_now;
                     if let Some(cmd) = loop_state.lock().unwrap().command.take() {
                         match cmd {
                             MotionCommand::Freeze { q, vlim } => {
@@ -303,7 +319,13 @@ impl CommandRefreshLoop {
                                 (q_des.clone(), vec![0.0; q_des.len()], hold_vlim)
                             };
 
+                            let lock_start = std::time::Instant::now();
                             let mut arm = arm.lock().map_err(|_| ())?;
+                            let lock_ms = lock_start.elapsed().as_secs_f64() * 1000.0;
+                            {
+                                let mut state = loop_state.lock().unwrap();
+                                state.max_arm_lock_ms = state.max_arm_lock_ms.max(lock_ms);
+                            }
                             // Firmware Alicia-D sync: tau = 0, KpMax/KdMax, no governor.
                             // Gravity and the reference governor stay on every other motion.
                             if sync_session && mit_mode {
@@ -370,6 +392,10 @@ impl CommandRefreshLoop {
                         })();
 
                         let mut guard = loop_state.lock().unwrap();
+                        guard.catching_up = sync_session && catching_up;
+                        guard.q_des.clone_from(&q_des);
+                        guard.q_goal.clone_from(&q_goal);
+                        guard.max_tick_gap_ms = guard.max_tick_gap_ms.max(tick_gap_ms);
                         match send_result {
                             Ok(()) => guard.sent_commands += 1,
                             Err(()) => guard.send_errors += 1,
@@ -467,6 +493,15 @@ impl CommandRefreshLoop {
     pub fn stats(&self) -> (u64, u64) {
         let guard = self.state.lock().unwrap();
         (guard.sent_commands, guard.send_errors)
+    }
+
+    pub fn cached_joints(&self) -> Vec<f64> {
+        self.feedback.lock().unwrap().arm_positions.clone()
+    }
+
+    pub fn diagnostic_stats(&self) -> (bool, Vec<f64>, Vec<f64>, f64, f64) {
+        let guard = self.state.lock().unwrap();
+        (guard.catching_up, guard.q_des.clone(), guard.q_goal.clone(), guard.max_tick_gap_ms, guard.max_arm_lock_ms)
     }
 
     pub fn timing_stats(&self) -> (u64, u64, u64) {

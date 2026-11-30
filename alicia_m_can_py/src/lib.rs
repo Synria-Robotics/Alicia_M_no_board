@@ -590,7 +590,7 @@ impl PyTeleoperation {
             .session
             .as_ref()
             .ok_or_else(|| PyRuntimeError::new_err("teleop session already stopped"))?;
-        let stats = session.stats();
+        let stats = py.allow_threads(|| session.stats());
         let out = PyDict::new(py);
         out.set_item("leader_samples", stats.leader_samples)?;
         out.set_item("duplicate_samples", stats.duplicate_samples)?;
@@ -604,6 +604,15 @@ impl PyTeleoperation {
         out.set_item("mailbox_overwrites", stats.mailbox_overwrites)?;
         out.set_item("control_overruns", stats.control_overruns)?;
         out.set_item("control_missed_deadlines", stats.control_missed_deadlines)?;
+        out.set_item("catching_up", stats.catching_up)?;
+        out.set_item("q_des", stats.q_des)?;
+        out.set_item("q_goal", stats.q_goal)?;
+        out.set_item("q_measured", stats.q_measured)?;
+        out.set_item("max_tick_gap_ms", stats.max_tick_gap_ms)?;
+        out.set_item("max_arm_lock_ms", stats.max_arm_lock_ms)?;
+        out.set_item("gripper_calls", stats.gripper_calls)?;
+        out.set_item("gripper_max_ms", stats.gripper_max_ms)?;
+        out.set_item("gripper_last_ms", stats.gripper_last_ms)?;
         Ok(out.into())
     }
 

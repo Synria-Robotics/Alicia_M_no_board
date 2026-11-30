@@ -61,6 +61,15 @@ pub struct TeleopStats {
     pub mailbox_overwrites: u64,
     pub control_overruns: u64,
     pub control_missed_deadlines: u64,
+    pub catching_up: bool,
+    pub q_des: Vec<f64>,
+    pub q_goal: Vec<f64>,
+    pub q_measured: Vec<f64>,
+    pub max_tick_gap_ms: f64,
+    pub max_arm_lock_ms: f64,
+    pub gripper_calls: u64,
+    pub gripper_max_ms: f64,
+    pub gripper_last_ms: f64,
 }
 
 #[derive(Default)]
@@ -136,16 +145,25 @@ impl TeleopSession {
         if let Some(last) = guard.last_received {
             guard.snapshot.last_sample_age_ms = last.elapsed().as_secs_f64() * 1000.0;
         }
+        let mut snapshot = guard.snapshot.clone();
+        drop(guard);
         if let Ok(robot) = self.follower.lock() {
             let (sent, errors) = robot.get_control_loop_stats();
             let (overwrites, overruns, missed) = robot.get_control_loop_timing_stats();
-            guard.snapshot.control_sent = sent;
-            guard.snapshot.control_send_errors = errors;
-            guard.snapshot.mailbox_overwrites = overwrites;
-            guard.snapshot.control_overruns = overruns;
-            guard.snapshot.control_missed_deadlines = missed;
+            snapshot.control_sent = sent;
+            snapshot.control_send_errors = errors;
+            snapshot.mailbox_overwrites = overwrites;
+            snapshot.control_overruns = overruns;
+            snapshot.control_missed_deadlines = missed;
+            let (catching_up, q_des, q_goal, gap, lock) = robot.get_control_diagnostic_stats();
+            snapshot.catching_up = catching_up;
+            snapshot.q_des = q_des;
+            snapshot.q_goal = q_goal;
+            snapshot.q_measured = robot.get_cached_diagnostic_joints();
+            snapshot.max_tick_gap_ms = gap;
+            snapshot.max_arm_lock_ms = lock;
         }
-        guard.snapshot.clone()
+        snapshot.clone()
     }
 
     pub fn config(&self) -> &TeleopConfig {
@@ -221,22 +239,21 @@ fn teleop_loop<F>(
                         || ((gripper - last_gripper_cmd).abs() > 0.5
                             && last_gripper_send.elapsed() >= gripper_period);
                     if gripper_due {
-                        let _ = robot.set_robot_state(
-                            None,
-                            Some(validate_gripper_value(gripper)),
-                            config.follower_speed,
-                            config.gripper_speed,
-                            false,
-                            None,
-                            None,
-                            None,
-                            None,
-                            false,
-                            None,
-                            None,
+                        let gripper_started = Instant::now();
+                        let gripper_result = robot.set_teleop_gripper(
+                            validate_gripper_value(gripper), config.gripper_speed,
                         );
-                        last_gripper_cmd = gripper;
-                        last_gripper_send = Instant::now();
+                        let elapsed_ms = gripper_started.elapsed().as_secs_f64() * 1000.0;
+                        {
+                            let mut guard = stats.lock().unwrap();
+                            guard.snapshot.gripper_calls += 1;
+                            guard.snapshot.gripper_last_ms = elapsed_ms;
+                            guard.snapshot.gripper_max_ms = guard.snapshot.gripper_max_ms.max(elapsed_ms);
+                        }
+                        if matches!(gripper_result, Ok(true)) {
+                            last_gripper_cmd = gripper;
+                            last_gripper_send = Instant::now();
+                        }
                     }
                 }
                 last_sequence = sample.sequence;

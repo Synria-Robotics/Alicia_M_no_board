@@ -5,6 +5,7 @@ pub mod control_loop;
 pub mod dynamics;
 pub mod error;
 pub mod gripper;
+mod gripper_motion;
 pub mod hardware;
 pub mod robot;
 pub mod scan;
