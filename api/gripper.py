@@ -10,7 +10,7 @@ class Gripper:
         self._native = native
 
     def close(self, speed: float = 100.0) -> dict[str, Any]:
-        """Close until contact. ``speed`` is the shared 0–400 command."""
+        """Move toward the fully closed position at the shared 0–400 speed."""
         return dict(self._native.gripper_close(float(speed)))
 
     def open(self, target: float = 1000.0) -> None:

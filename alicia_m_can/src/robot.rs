@@ -15,9 +15,7 @@ use crate::trajectory::governor::{ReferenceGovernor, DEFAULT_TORQUE_MARGIN};
 use crate::trajectory::{build_trajectory_limits_from_vlim, needs_trajectory};
 use crate::types::{ArxMCanState, MotorDiagnostic, VlimInput};
 use crate::utils::gripper::validate_gripper_value;
-use crate::utils::speed_mapping::{
-    advance_gripper_close_reference, gripper_close_velocity_rad_s, speed_to_vlim_rad_s,
-};
+use crate::utils::speed_mapping::speed_to_vlim_rad_s;
 
 pub const NUM_ARM_JOINTS: usize = 6;
 pub const DEFAULT_PORT: &str = "/dev/ttyACM0";
@@ -289,108 +287,23 @@ impl ArxMCanRobot {
         lock_arm(&self.arm)?.get_gripper_value(request_feedback)
     }
 
-    /// Guarded close at `speed` on the shared 0–400 scale.
+    /// Close at `speed` on the shared 0–400 scale.
     ///
-    /// The position reference walks toward closed at that rate. A fixed target
-    /// of 0 with the close gain would ignore the speed and snap shut.
+    /// Closing is position-based.  Do not infer contact from motor torque:
+    /// torque spikes can occur before the fingers have actually closed and
+    /// make an open gripper look like a successful grasp.
     pub fn close_gripper(&mut self, speed: f64) -> Result<GraspResult> {
-        self.cancel_gripper_open();
-        self.gripper.validate()?;
-        if !speed.is_finite() || speed <= 0.0 {
-            return Err(ArxError::InvalidArgument(
-                "gripper close speed must be positive".into(),
-            ));
-        }
-        let (closed_motor, open_motor, vlim) = {
-            let arm = lock_arm(&self.arm)?;
-            let cfg = arm.config();
-            let vlim = cfg
-                .gripper
-                .as_ref()
-                .map(|joint| joint.pv_vlim)
-                .filter(|value| *value > 0.0)
-                .unwrap_or(3.0);
-            (cfg.gripper_closed_value, cfg.gripper_open_value, vlim)
-        };
-        let stroke = (open_motor - closed_motor).abs();
-        let mut reference = self
-            .get_gripper_value(true)?
-            .ok_or_else(|| ArxError::Runtime("gripper feedback unavailable".into()))?;
-        let start_position = reference;
-        let user_per_s = if stroke < 1e-9 {
-            0.0
-        } else {
-            speed_to_vlim_rad_s(speed, vlim) * 1000.0 / stroke
-        };
-        let timeout = Duration::from_secs_f64(
-            (reference / user_per_s.max(1.0) + 4.0).clamp(15.0, 60.0),
-        );
-        let velocity = gripper_close_velocity_rad_s(speed, vlim, closed_motor, open_motor);
-        let started = Instant::now();
-        let mut last = Instant::now();
-        let mut peak_temperature = f64::NAN;
-        let mut contact_samples = 0_u8;
-        while started.elapsed() < timeout {
-            let dt = last.elapsed().as_secs_f64();
-            last = Instant::now();
-            reference = advance_gripper_close_reference(reference, speed, vlim, stroke, dt);
-            self.set_gripper_mit(
-                reference,
-                velocity,
-                self.gripper.kp_close,
-                self.gripper.kd_close,
-                0.0,
-            )?;
-            thread::sleep(Duration::from_millis(20));
-            let diagnostics = self.get_motor_diagnostics(true)?;
-            let temperature = GripperController::temperature(&diagnostics);
-            peak_temperature = peak_temperature.max(temperature);
-            if temperature.is_finite() && temperature >= self.gripper.thermal_limit_c {
-                return Ok(GraspResult {
-                    success: false,
-                    contact_position: 0.0,
-                    contact_torque_nm: 0.0,
-                    hold_torque_nm: 0.0,
-                    peak_temperature_c: peak_temperature,
-                    reason: Some("thermal limit".into()),
-                });
-            }
-            let Some(diagnostic) = GripperController::gripper_diagnostic(&diagnostics) else {
-                continue;
-            };
-            let position = self
-                .get_gripper_value(true)?
-                .ok_or_else(|| ArxError::Runtime("gripper feedback unavailable".into()))?;
-            let torque = diagnostic.torque.abs();
-            // Motion torque while the fingers are still open is not a grasp.
-            // Contact is a stall after the fingers have actually traveled inward.
-            let traveled = start_position - position;
-            let in_grasp = position > 20.0 && position <= 450.0 && traveled > 80.0;
-            if torque >= self.gripper.contact_torque_nm && in_grasp {
-                contact_samples += 1;
-            } else {
-                contact_samples = 0;
-            }
-            if contact_samples >= 5 {
-                self.gripper.begin_hold(position);
-                self.hold_gripper()?;
-                return Ok(GraspResult {
-                    success: true,
-                    contact_position: position,
-                    contact_torque_nm: torque,
-                    hold_torque_nm: self.gripper.hold_torque_nm,
-                    peak_temperature_c: peak_temperature,
-                    reason: None,
-                });
-            }
-        }
+        let tolerance = DEFAULT_GRIPPER_WAIT_TOLERANCE;
+        let timeout = DEFAULT_GRIPPER_WAIT_TIMEOUT_SEC;
+        let reached = self.open_gripper_with_speed(0.0, speed, true, Some(tolerance), Some(timeout))?;
+        let position = self.get_gripper_value(true)?.unwrap_or(0.0);
         Ok(GraspResult {
-            success: false,
-            contact_position: 0.0,
+            success: reached,
+            contact_position: position,
             contact_torque_nm: 0.0,
-            hold_torque_nm: self.gripper.hold_torque_nm,
-            peak_temperature_c: peak_temperature,
-            reason: Some("no torque contact".into()),
+            hold_torque_nm: 0.0,
+            peak_temperature_c: f64::NAN,
+            reason: if reached { None } else { Some("gripper did not reach closed position".into()) },
         })
     }
 
@@ -407,13 +320,9 @@ impl ArxMCanRobot {
         if temperature.is_finite() && temperature >= self.gripper.thermal_limit_c {
             return Err(ArxError::Runtime("gripper thermal limit reached".into()));
         }
-        let torque = GripperController::gripper_diagnostic(&diagnostics)
-            .map_or(0.0, |diagnostic| diagnostic.torque.abs());
-        let target = if self.gripper.contact_position.is_some() {
-            self.gripper.hold_target(torque)
-        } else {
-            position
-        };
+        // Hold the measured/reference position directly.  Torque is not used
+        // to infer contact or adjust the gripper target.
+        let target = self.gripper.contact_position.unwrap_or(position);
         self.set_gripper_mit(target, 0.0, self.gripper.kp_hold, self.gripper.kd_hold, 0.0)
     }
 
@@ -507,7 +416,11 @@ impl ArxMCanRobot {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        self.hold_gripper()?;
+        // Keep the last commanded position on timeout without consulting
+        // torque diagnostics or running contact detection.
+        self.cancel_gripper_open();
+        let position = self.get_gripper_value(true)?.unwrap_or(target);
+        self.set_gripper_mit(position, 0.0, self.gripper.kp_hold, self.gripper.kd_hold, 0.0)?;
         Ok(false)
     }
 
@@ -639,7 +552,7 @@ impl ArxMCanRobot {
     }
 
     pub fn go_home(&mut self, speed: f64) -> Result<()> {
-        self.set_robot_state(
+        let converged = self.set_robot_state(
             Some(&HOME_JOINTS),
             None,
             speed,
@@ -653,6 +566,12 @@ impl ArxMCanRobot {
             None,
             None,
         )?;
+        if !converged {
+            return Err(ArxError::Runtime(format!(
+                "go_home did not converge to the zero-joint target within {:.1}s",
+                self.wait_timeout_sec
+            )));
+        }
         Ok(())
     }
 
