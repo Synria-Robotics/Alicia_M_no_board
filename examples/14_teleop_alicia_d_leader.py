@@ -39,7 +39,7 @@ def main(args: argparse.Namespace) -> None:
     try:
         if args.home:
             print("Moving follower to home...")
-            follower.go_home(speed=args.home_speed)
+            follower.set_home(speed=args.home_speed)
 
         teleop = Teleoperation(
             follower,

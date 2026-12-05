@@ -276,7 +276,6 @@ def cmd_float_test(args: argparse.Namespace) -> int:
             print(line, end="\r", flush=True)
             time.sleep(0.25)
     finally:
-        robot.disable()
         robot.disconnect()
         print("\nStopped.")
     return 0
@@ -342,7 +341,6 @@ def cmd_measure(args: argparse.Namespace) -> int:
         err = [tau_med[i] - g_ff[i] for i in range(6)]
         print(f"  tau_err (meas - ff): {[f'{v:.3f}' for v in err]}")
     finally:
-        robot.disable()
         robot.disconnect()
     return 0
 
@@ -364,7 +362,6 @@ def cmd_compare_ff(args: argparse.Namespace) -> int:
                 print(f"  q={[f'{v:.3f}' for v in q[:6]]}", end="\r", flush=True)
                 time.sleep(0.3)
         finally:
-            robot.disable()
             robot.disconnect()
         print()
 

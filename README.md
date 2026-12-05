@@ -74,9 +74,9 @@ The user-facing API is intentionally small:
 ```python
 robot.arm.move_joints(q)
 robot.arm.move_pose(pose)
-robot.gripper.close()   # guarded contact + hold + thermal protection
+robot.set_gripper_target(0, speed=100, wait_for_completion=False)  # position close
 robot.gripper.open()
-robot.gripper.hold()
+robot.check_gripper_motion()
 robot.diagnostics.read()
 ```
 
@@ -100,3 +100,16 @@ Ordered basic → advanced:
 | 06 | `forward_kinematics` | FK (RoboCore) |
 | 07 | `inverse_kinematics` | IK + optional motion |
 | 08 | `zero_current_position` | Motor zero (destructive) |
+
+
+Gripper position control: `robot.set_gripper_target(target, speed=100,
+wait_for_completion=False, tolerance=None, timeout_sec=None)` accepts targets
+from 0 (closed) to 1000 (open). Zero uses the same asynchronous worker as any
+other target. Nonblocking success means accepted; it does not assert contact or
+physical arrival. With `wait_for_completion=True`, success means reference and
+measured position reached the requested tolerance; an obstructed close can time
+out. Guarded close, contact detection, torque-based holding, and grasp-result
+APIs have been removed. `check_gripper_motion()` reports worker errors;
+`cancel_gripper_motion()` stops further worker writes (it does not disable the
+motor). Disconnect stops the worker. Explicit blocking calls still serialize
+access to this robot; use nonblocking targets during joint streaming.

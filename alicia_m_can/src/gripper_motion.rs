@@ -46,7 +46,7 @@ impl GripperMotion {
         let state = Arc::new((Mutex::new(State::default()), Condvar::new()));
         let worker = state.clone();
         let handle = thread::Builder::new()
-            .name("alicia-gripper-open".into())
+            .name("alicia-gripper-position".into())
             .spawn(move || {
                 let (lock, wake) = &*worker;
                 let mut state = lock.lock().unwrap();
@@ -100,7 +100,7 @@ impl GripperMotion {
             Err(std::sync::TryLockError::Poisoned(_)) => return Err(ArxError::Runtime("gripper motion mutex poisoned".into())),
         };
         if let Some(error) = &state.error {
-            return Err(ArxError::Runtime(format!("gripper opening failed: {error}")));
+            return Err(ArxError::Runtime(format!("gripper motion failed: {error}")));
         }
         if let Some(goal) = &mut state.goal {
             goal.target = target;
@@ -122,7 +122,7 @@ impl GripperMotion {
     pub(crate) fn check(&self) -> Result<()> {
         if let Some(error) = &self.state.0.lock().unwrap().error {
             return Err(ArxError::Runtime(format!(
-                "gripper opening failed: {error}"
+                "gripper motion failed: {error}"
             )));
         }
         Ok(())
@@ -232,6 +232,28 @@ mod tests {
         release_tx.send(()).unwrap();
         wait_until(|| motion.try_retarget(500.).unwrap() == Some(true));
         release_tx.send(()).ok();
+    }
+
+    #[test]
+    fn zero_target_and_reversal_are_asynchronous_and_bounded() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let output = sent.clone();
+        let motion = GripperMotion::new(move |reference, _| {
+            output.lock().unwrap().push(reference);
+            Ok(())
+        }).unwrap();
+        let before = Instant::now();
+        motion.start(97., 0., 1000., 3.);
+        assert!(before.elapsed() < Duration::from_millis(100));
+        wait_until(|| motion.reference_reached(0.));
+        assert!(sent.lock().unwrap().iter().all(|v| *v >= 0. && *v <= 97.));
+        wait_until(|| motion.try_retarget(500.).unwrap() == Some(true));
+        wait_until(|| motion.reference_reached(500.));
+        assert!(sent.lock().unwrap().iter().all(|v| *v >= 0. && *v <= 500.));
+        motion.cancel();
+        let count = sent.lock().unwrap().len();
+        thread::sleep(Duration::from_millis(40));
+        assert_eq!(sent.lock().unwrap().len(), count);
     }
 
     #[test]

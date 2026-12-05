@@ -39,17 +39,6 @@ fn state_to_py(py: Python<'_>, state: &ArxMCanState) -> PyResult<PyObject> {
     Ok(dict.into())
 }
 
-fn grasp_to_py(py: Python<'_>, result: &alicia_m_can::GraspResult) -> PyResult<PyObject> {
-    let out = PyDict::new(py);
-    out.set_item("success", result.success)?;
-    out.set_item("contact_position", result.contact_position)?;
-    out.set_item("contact_torque_nm", result.contact_torque_nm)?;
-    out.set_item("hold_torque_nm", result.hold_torque_nm)?;
-    out.set_item("peak_temperature_c", result.peak_temperature_c)?;
-    out.set_item("reason", result.reason.clone())?;
-    Ok(out.into())
-}
-
 fn leader_field<'py, T: FromPyObject<'py>>(state: &Bound<'py, PyAny>, name: &str) -> PyResult<T> {
     if let Ok(dict) = state.downcast::<PyDict>() {
         if let Some(value) = dict.get_item(name)? {
@@ -227,18 +216,24 @@ impl PyRobot {
             .map_err(map_err)
     }
 
-    #[pyo3(signature = (speed=100.0))]
-    fn gripper_close(&mut self, py: Python<'_>, speed: f64) -> PyResult<PyObject> {
-        let result = self.inner_mut()?.close_gripper(speed).map_err(map_err)?;
-        grasp_to_py(py, &result)
+    #[pyo3(signature = (target, speed=100.0, wait_for_completion=false, tolerance=None, timeout_sec=None))]
+    fn set_gripper_target(&mut self, target: f64, speed: f64,
+        wait_for_completion: bool, tolerance: Option<f64>, timeout_sec: Option<f64>) -> PyResult<bool> {
+        self.inner_mut()?.set_gripper_target(target, speed, wait_for_completion, tolerance, timeout_sec)
+            .map_err(map_err)
+    }
+
+    fn cancel_gripper_motion(&self) -> PyResult<()> {
+        self.inner_ref()?.cancel_gripper_motion();
+        Ok(())
+    }
+
+    fn check_gripper_motion(&self) -> PyResult<()> {
+        self.inner_ref()?.check_gripper_motion().map_err(map_err)
     }
 
     fn gripper_open(&mut self, target: f64) -> PyResult<()> {
         self.inner_mut()?.open_gripper(target).map_err(map_err)
-    }
-
-    fn gripper_hold(&mut self) -> PyResult<()> {
-        self.inner_mut()?.hold_gripper().map_err(map_err)
     }
 
     fn gripper_release(&mut self) -> PyResult<()> {

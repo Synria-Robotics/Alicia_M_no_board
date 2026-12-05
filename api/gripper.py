@@ -1,4 +1,4 @@
-"""Business-level gripper API. All closing uses guarded continuous grasping."""
+"""Position-based gripper API; position completion does not assert contact."""
 
 from __future__ import annotations
 
@@ -9,18 +9,24 @@ class Gripper:
     def __init__(self, native: Any) -> None:
         self._native = native
 
-    def close(self, speed: float = 100.0) -> dict[str, Any]:
-        """Move toward the fully closed position at the shared 0–400 speed."""
-        return dict(self._native.gripper_close(float(speed)))
+    def set_target(self, target: float, *, speed: float = 100.0,
+                   wait_for_completion: bool = False,
+                   tolerance: float | None = None, timeout_sec: float | None = None) -> bool:
+        """Set position; asynchronous success means accepted, never contact."""
+        return bool(self._native.set_gripper_target(
+            float(target), float(speed), bool(wait_for_completion), tolerance, timeout_sec))
 
-    def open(self, target: float = 1000.0) -> None:
-        self._native.gripper_open(float(target))
+    def close(self, speed: float = 100.0) -> bool:
+        return self.set_target(0.0, speed=speed)
 
-    def hold(self) -> None:
-        self._native.gripper_hold()
+    def open(self, target: float = 1000.0) -> bool:
+        return self.set_target(target)
 
-    def release(self) -> None:
-        self._native.gripper_release()
+    def release(self) -> bool:
+        return self.set_target(1000.0)
+
+    def cancel(self) -> None:
+        self._native.cancel_gripper_motion()
 
     @property
     def value(self) -> float | None:

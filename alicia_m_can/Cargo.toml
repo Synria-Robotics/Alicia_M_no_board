@@ -11,9 +11,9 @@ name = "alicia_m_can"
 path = "src/lib.rs"
 
 [dependencies]
-# Path deps live under PTI_vial/third_party (motorbridge + robocore_dynamics_ffi + RoboCore).
-motor_core = { path = "../../../Github/PTI_vial/third_party/motorbridge/motor_core" }
-motor_vendor_damiao = { path = "../../../Github/PTI_vial/third_party/motorbridge/motor_vendors/damiao" }
+# Use the published motorbridge sources rather than a machine-local checkout.
+motor_core = { git = "https://github.com/motorbridge/motorbridge.git", package = "motor_core", branch = "main" }
+motor_vendor_damiao = { git = "https://github.com/motorbridge/motorbridge.git", package = "motor_vendor_damiao", branch = "main" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"

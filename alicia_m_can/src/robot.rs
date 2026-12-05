@@ -7,14 +7,12 @@ use crate::config::default_config;
 use crate::control_loop::{compute_gravity_ff, CommandRefreshLoop};
 use crate::dynamics::{GravityCompConfig, GravityCompensator};
 use crate::error::{ArxError, Result};
-use crate::gripper::{GraspResult, GripperController};
 use crate::gripper_motion::GripperMotion;
 use crate::hardware::ArxMCanArm;
 use crate::trajectory::convergence::{max_abs_joint_delta, StallWatch};
 use crate::trajectory::governor::{ReferenceGovernor, DEFAULT_TORQUE_MARGIN};
 use crate::trajectory::{build_trajectory_limits_from_vlim, needs_trajectory};
 use crate::types::{ArxMCanState, MotorDiagnostic, VlimInput};
-use crate::utils::gripper::validate_gripper_value;
 use crate::utils::speed_mapping::speed_to_vlim_rad_s;
 
 pub const NUM_ARM_JOINTS: usize = 6;
@@ -125,8 +123,7 @@ pub struct ArxMCanRobot {
     mit_mode: bool,
     commanded_joints: Vec<f64>,
     command_vlim: f64,
-    gripper: GripperController,
-    gripper_open_motion: Option<GripperMotion>,
+    gripper_motion: Option<GripperMotion>,
 }
 
 impl ArxMCanRobot {
@@ -190,8 +187,7 @@ impl ArxMCanRobot {
             mit_mode,
             commanded_joints: q0.clone(),
             command_vlim: 0.0,
-            gripper: GripperController::default(),
-            gripper_open_motion: None,
+            gripper_motion: None,
         };
 
         if preserve_enable_state || auto_enable {
@@ -249,7 +245,7 @@ impl ArxMCanRobot {
     }
 
     pub fn disable(&mut self) -> Result<()> {
-        self.cancel_gripper_open();
+        self.cancel_gripper_motion();
         self.pause_refresh_loop();
         lock_arm(&self.arm)?.disable()?;
         self.enabled = false;
@@ -281,66 +277,27 @@ impl ArxMCanRobot {
 
     /// Gripper opening in user units (0=closed, 1000=open).
     pub fn get_gripper_value(&self, request_feedback: bool) -> Result<Option<f64>> {
-        if let Some(motion) = &self.gripper_open_motion {
+        if let Some(motion) = &self.gripper_motion {
             motion.check()?;
         }
         lock_arm(&self.arm)?.get_gripper_value(request_feedback)
     }
 
-    /// Close at `speed` on the shared 0–400 scale.
-    ///
-    /// Closing is position-based.  Do not infer contact from motor torque:
-    /// torque spikes can occur before the fingers have actually closed and
-    /// make an open gripper look like a successful grasp.
-    pub fn close_gripper(&mut self, speed: f64) -> Result<GraspResult> {
-        let tolerance = DEFAULT_GRIPPER_WAIT_TOLERANCE;
-        let timeout = DEFAULT_GRIPPER_WAIT_TIMEOUT_SEC;
-        let reached = self.open_gripper_with_speed(0.0, speed, true, Some(tolerance), Some(timeout))?;
-        let position = self.get_gripper_value(true)?.unwrap_or(0.0);
-        Ok(GraspResult {
-            success: reached,
-            contact_position: position,
-            contact_torque_nm: 0.0,
-            hold_torque_nm: 0.0,
-            peak_temperature_c: f64::NAN,
-            reason: if reached { None } else { Some("gripper did not reach closed position".into()) },
-        })
-    }
-
-    pub fn hold_gripper(&mut self) -> Result<()> {
-        self.cancel_gripper_open();
-        let position = match self.gripper.contact_position {
-            Some(position) => position,
-            None => self
-                .get_gripper_value(true)?
-                .ok_or_else(|| ArxError::Runtime("gripper feedback unavailable for hold".into()))?,
-        };
-        let diagnostics = self.get_motor_diagnostics(true)?;
-        let temperature = GripperController::temperature(&diagnostics);
-        if temperature.is_finite() && temperature >= self.gripper.thermal_limit_c {
-            return Err(ArxError::Runtime("gripper thermal limit reached".into()));
-        }
-        // Hold the measured/reference position directly.  Torque is not used
-        // to infer contact or adjust the gripper target.
-        let target = self.gripper.contact_position.unwrap_or(position);
-        self.set_gripper_mit(target, 0.0, self.gripper.kp_hold, self.gripper.kd_hold, 0.0)
-    }
-
     pub fn open_gripper(&mut self, target: f64) -> Result<()> {
-        self.open_gripper_with_speed(target, DEFAULT_GRIPPER_SPEED, false, None, None)
+        self.set_gripper_target(target, DEFAULT_GRIPPER_SPEED, false, None, None)
             .map(|_| ())
     }
 
-    fn cancel_gripper_open(&self) {
-        if let Some(motion) = &self.gripper_open_motion {
+    pub fn cancel_gripper_motion(&self) {
+        if let Some(motion) = &self.gripper_motion {
             motion.cancel();
         }
     }
 
-    /// Rate-limited opening on the same 0–400 scale as guarded closing.
+    /// Position target in 0–1000 (zero closes), speed on the shared 0–400 scale.
     /// Nonblocking calls retarget a persistent Rust worker; blocking calls
     /// wait for both the reference and measured position to reach the goal.
-    pub fn open_gripper_with_speed(
+    pub fn set_gripper_target(
         &mut self,
         target: f64,
         speed: f64,
@@ -386,15 +343,15 @@ impl ArxMCanRobot {
                 "invalid gripper wait tolerance or timeout".into(),
             ));
         }
-        self.gripper.clear_hold();
-        if self.gripper_open_motion.is_none() {
+        self.check_gripper_motion()?;
+        if self.gripper_motion.is_none() {
             let arm = self.arm.clone();
-            let (kp, kd) = (self.gripper.kp_hold, self.gripper.kd_hold);
-            self.gripper_open_motion = Some(GripperMotion::new(move |reference, velocity| {
+            let (kp, kd) = (4.0, 0.5);
+            self.gripper_motion = Some(GripperMotion::new(move |reference, velocity| {
                 lock_arm(&arm)?.set_gripper_mit(reference, velocity, kp, kd, 0.0, true)
             })?);
         }
-        self.gripper_open_motion.as_ref().unwrap().start(
+        self.gripper_motion.as_ref().unwrap().start(
             initial,
             target,
             user_per_s,
@@ -405,7 +362,7 @@ impl ArxMCanRobot {
         }
         let started = Instant::now();
         while started.elapsed().as_secs_f64() < timeout {
-            let motion = self.gripper_open_motion.as_ref().unwrap();
+            let motion = self.gripper_motion.as_ref().unwrap();
             motion.check()?;
             if motion.reference_reached(target)
                 && self
@@ -418,14 +375,13 @@ impl ArxMCanRobot {
         }
         // Keep the last commanded position on timeout without consulting
         // torque diagnostics or running contact detection.
-        self.cancel_gripper_open();
+        self.cancel_gripper_motion();
         let position = self.get_gripper_value(true)?.unwrap_or(target);
-        self.set_gripper_mit(position, 0.0, self.gripper.kp_hold, self.gripper.kd_hold, 0.0)?;
+        self.set_gripper_mit(position, 0.0, 4.0, 0.5, 0.0)?;
         Ok(false)
     }
 
     pub fn release_gripper(&mut self) -> Result<()> {
-        self.gripper.clear_hold();
         self.open_gripper(1000.0)
     }
 
@@ -519,17 +475,10 @@ impl ArxMCanRobot {
         }
         let mut gripper_ok = true;
         if let Some(value) = gripper_value {
-            if validate_gripper_value(value) <= 0.0 {
-                gripper_ok = self.close_gripper(gripper_speed)?.success;
-            } else {
-                gripper_ok = self.open_gripper_with_speed(
-                    validate_gripper_value(value),
-                    gripper_speed,
-                    wait_for_completion,
-                    gripper_tolerance,
-                    gripper_timeout_sec,
-                )?;
-            }
+            gripper_ok = self.set_gripper_target(
+                value, gripper_speed, wait_for_completion,
+                gripper_tolerance, gripper_timeout_sec,
+            )?;
         }
         Ok(joints_converged && (gripper_ok || !wait_for_completion))
     }
@@ -537,18 +486,24 @@ impl ArxMCanRobot {
     /// Update the teleop gripper without a feedback query on every frame.
     /// A busy writer is retried by the teleop loop on its next sample.
     pub fn set_teleop_gripper(&mut self, target: f64, speed: f64) -> Result<bool> {
-        let target = validate_gripper_value(target);
-        if target > 0.0 {
-            if let Some(motion) = &self.gripper_open_motion {
-                if let Some(updated) = motion.try_retarget(target)? {
-                    return Ok(updated);
-                }
-            }
-            self.open_gripper_with_speed(target, speed, false, None, None)
-        } else {
-            // Preserve guarded close semantics for callers that explicitly allow zero.
-            self.set_robot_state(None, Some(target), speed, speed, false, None, None, None, None, false, None, None)
+        if !target.is_finite() || !speed.is_finite() || speed <= 0.0 {
+            return Err(ArxError::InvalidArgument("invalid gripper target or speed".into()));
         }
+        let target = target.clamp(0.0, 1000.0);
+        if let Some(motion) = &self.gripper_motion {
+            if let Some(updated) = motion.try_retarget(target)? {
+                return Ok(updated);
+            }
+        }
+        self.set_gripper_target(target, speed, false, None, None)
+    }
+
+    /// Surface asynchronous gripper worker errors without polling hardware.
+    pub fn check_gripper_motion(&self) -> Result<()> {
+        if let Some(motion) = &self.gripper_motion {
+            motion.check()?;
+        }
+        Ok(())
     }
 
     pub fn go_home(&mut self, speed: f64) -> Result<()> {
@@ -576,7 +531,7 @@ impl ArxMCanRobot {
     }
 
     pub fn disconnect(&mut self) -> Result<()> {
-        self.gripper_open_motion.take();
+        self.gripper_motion.take();
         if let Some(ref mut refresh) = self.refresh {
             refresh.stop();
         }

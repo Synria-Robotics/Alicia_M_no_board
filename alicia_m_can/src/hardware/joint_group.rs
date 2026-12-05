@@ -279,7 +279,7 @@ impl JointGroup {
     }
 
     /// Gripper-only MIT command with explicit gains. Business code uses this
-    /// through `GripperController`; it is not a public Python operation.
+    /// through the gripper position worker; it is not a public Python operation.
     pub fn send_mit_with_gains(
         &mut self,
         pos: f64,

@@ -153,7 +153,6 @@ def main() -> int:
         print("\nPASS: joint responded and reached the 0.01 rad accuracy target.")
         return 0
     finally:
-        robot.disable()
         robot.disconnect()
 
 

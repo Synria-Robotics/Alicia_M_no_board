@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import math
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Sequence
 
 try:
-    import _native
+    from . import _native
 except ImportError as exc:
     raise ImportError(
         "alicia_m_can native extension not found. "
@@ -193,68 +192,6 @@ class Robot:
         return [dict(item) for item in self._robot.get_motor_diagnostics(bool(request_feedback))]
 
 
-    def grasp_lift_test(
-        self, *, height: float = 0.1, hold_time: float = 600.0,
-        contact_torque_nm: float = 0.25, max_temperature_c: float = 50.0,
-        close_step: float = 20.0, close_speed: float = 20.0,
-        gripper_torque_ratio: float = 0.15,
-        gripper_control_mode: str = "mit",
-        gripper_kp_close: float = 2.0,
-        gripper_kd_close: float = 0.1,
-        gripper_kp_hold: float = 2.0,
-        gripper_kd_hold: float = 0.1,
-        gripper_hold_margin: float = 60.0,
-        gripper_hold_torque_nm: float = 0.8,
-    ) -> dict[str, Any]:
-        """Test-only workflow; grasp policy lives in the Rust gripper controller."""
-        lift_height_m, hold_duration_sec = float(height), float(hold_time)
-        if lift_height_m <= 0 or hold_duration_sec < 0:
-            raise ValueError("height must be positive and hold_time non-negative")
-        base = self.get_pose()
-        q = [float(v) for v in base["quaternion_xyzw"]]
-        p = [float(v) for v in base["position"]]
-        contact = self.gripper.close(close_speed)
-        if not contact["success"]:
-            return {"ok": False, "stage": "grasp", "reason": contact["reason"], "contact": contact}
-        target = [p[0], p[1], p[2] + lift_height_m, *q]
-        motion = self.set_pose(target, speed=10.0, wait_for_completion=True,
-                               pos_tol=0.005, ori_tol=0.08, max_iters=400)
-        motion_warning = None if motion.get("motion_converged") else "motion did not converge"
-        deadline = time.monotonic() + hold_duration_sec
-        samples = []
-        torque_loss_samples = 0
-        try:
-            while time.monotonic() < deadline:
-                try:
-                    self.gripper.hold()
-                except RuntimeError as exc:
-                    return {
-                        "ok": False,
-                        "stage": "hold",
-                        "reason": str(exc),
-                        "motion_warning": motion_warning,
-                        "samples": samples,
-                    }
-                motors = self.diagnostics.read()
-                g = next((m for m in motors if m.get("motor_id") == 7), None)
-                thermal = self.diagnostics.thermal(
-                    max_temperature_c=max_temperature_c, motor_id=7
-                )
-                torque = abs(float(g.get("torque", 0.0))) if g else 0.0
-                samples.append({"elapsed": hold_duration_sec - max(0, deadline - time.monotonic()),
-                                "torque_nm": torque, "temperature_c": thermal.get("hottest", {}).get("mos_temperature_c")})
-                torque_loss_samples = torque_loss_samples + 1 if torque < contact_torque_nm * 0.5 else 0
-                if not thermal["ok"] or torque_loss_samples >= 3:
-                    self.set_pose([*p, *q], speed=10.0, wait_for_completion=True,
-                                  pos_tol=0.005, ori_tol=0.08, max_iters=400)
-                    return {"ok": False, "stage": "hold", "reason": "thermal limit" if not thermal["ok"] else "torque lost", "motion_warning": motion_warning, "thermal_trip": thermal, "samples": samples}
-                time.sleep(0.5)
-        finally:
-            self.set_pose([*p, *q], speed=10.0, wait_for_completion=True,
-                          pos_tol=0.005, ori_tol=0.08, max_iters=400)
-            self.gripper.release()
-        return {"ok": True, "stage": "hold", "contact": contact, "motion_warning": motion_warning, "samples": samples}
-
     def get_ik_seed_joints(self) -> list[float]:
         """MIT commanded joints (reference, not lagging encoder feedback)."""
         return list(self._robot.get_commanded_joints()[:NUM_ARM_JOINTS])
@@ -301,6 +238,25 @@ class Robot:
                 gripper_timeout_sec,
             )
         )
+
+    def set_gripper_target(self, target: float, *, speed: float = DEFAULT_GRIPPER_SPEED,
+                           wait_for_completion: bool = False,
+                           tolerance: float | None = None,
+                           timeout_sec: float | None = None) -> bool:
+        """Submit a position target (0=closed, 1000=open).
+
+        With wait=False, True means accepted, not physically reached or grasped.
+        Use check_gripper_motion to surface asynchronous worker failures.
+        """
+        return bool(self._robot.set_gripper_target(
+            float(target), float(speed), bool(wait_for_completion), tolerance, timeout_sec))
+
+    def cancel_gripper_motion(self) -> None:
+        """Cancel the reference worker; no older worker writes follow return."""
+        self._robot.cancel_gripper_motion()
+
+    def check_gripper_motion(self) -> None:
+        self._robot.check_gripper_motion()
 
     def hold_arm_joints(
         self,

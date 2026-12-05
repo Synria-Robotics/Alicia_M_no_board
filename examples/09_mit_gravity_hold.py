@@ -112,6 +112,8 @@ def main() -> int:
             time.sleep(0.1)
         except Exception as exc:
             print(f"Shutdown gain switch failed: {exc}", file=sys.stderr)
+        finally:
+            robot.disconnect()
         print()
 
         if err_history:

@@ -4,7 +4,6 @@ pub mod config;
 pub mod control_loop;
 pub mod dynamics;
 pub mod error;
-pub mod gripper;
 mod gripper_motion;
 pub mod hardware;
 pub mod robot;
@@ -18,7 +17,6 @@ pub mod utils;
 pub use config::{default_config, ArxMCanConfig, JointMotorConfig};
 pub use dynamics::{GravityCompConfig, GravityCompensator};
 pub use error::{ArxError, Result};
-pub use gripper::{GraspResult, GripperController};
 pub use hardware::{ArxMCanArm, JointGroup};
 pub use robot::{
     ArxMCanRobot, DEFAULT_ARM_CONTROL_MODE, DEFAULT_BAUD, DEFAULT_CONTROL_HZ,

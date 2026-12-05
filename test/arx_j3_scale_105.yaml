@@ -1,0 +1,5 @@
+# Candidate only: production ARX scales with J3 raised from 1.00 to 1.11.
+urdf: /home/ubuntu/Alicia/Synria-Robot-Descriptions/synriard/urdf/Alicia_M_v1_2/Alicia_M_v1_2_follower_ARX.urdf
+base_link: base_link
+end_link: tool0
+joint_scales: [1.0000, 1.4500, 1.1100, 1.1500, 1.0000, 1.0000]

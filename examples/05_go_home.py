@@ -14,9 +14,8 @@ from common import add_robot_arguments, make_robot
 def main(args: argparse.Namespace) -> None:
     robot = make_robot(args)
     try:
-        robot.go_home(speed=args.speed)
+        robot.set_home(speed=args.speed)
     finally:
-        robot.disable()
         robot.disconnect()
 
 

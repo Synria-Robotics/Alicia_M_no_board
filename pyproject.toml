@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = [
+  "motorbridge==0.6.1",
   "numpy>=1.23",
   "pyyaml>=6.0",
 ]
@@ -20,7 +21,12 @@ analytic = ["ssik"]
 
 [tool.maturin]
 manifest-path = "alicia_m_can_py/Cargo.toml"
-module-name = "_native"
+module-name = "api._native"
+python-source = "."
+include = [
+  { path = "alicia_m_can/config/**/*", format = "wheel" },
+  { path = "alicia_m_can/models/**/*", format = "wheel" },
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

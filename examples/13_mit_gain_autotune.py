@@ -539,7 +539,6 @@ def cmd_tune(args: argparse.Namespace) -> int:
         if args.write_yaml:
             write_dm_yaml(Path(args.dm_yaml), kp_final, kd_final)
     finally:
-        robot.disable()
         robot.disconnect()
     return 0
 
