@@ -290,6 +290,7 @@ impl PyRobot {
     #[pyo3(signature = (target_joints=None, gripper_value=None, speed=400.0, gripper_speed=100.0, wait_for_completion=false, max_joint_accel_rad_s2=None, max_joint_jerk_rad_s3=None, joint_tolerance=None, converge_timeout=None, stream=false, gripper_tolerance=None, gripper_timeout_sec=None))]
     fn set_robot_state(
         &mut self,
+        py: Python<'_>,
         target_joints: Option<Vec<f64>>,
         gripper_value: Option<f64>,
         speed: f64,
@@ -303,22 +304,34 @@ impl PyRobot {
         gripper_tolerance: Option<f64>,
         gripper_timeout_sec: Option<f64>,
     ) -> PyResult<bool> {
-        self.inner_mut()?
-            .set_robot_state(
-                target_joints.as_deref(),
-                gripper_value,
-                speed,
-                gripper_speed,
-                wait_for_completion,
-                joint_tolerance,
-                converge_timeout,
-                max_joint_accel_rad_s2,
-                max_joint_jerk_rad_s3,
-                stream,
-                gripper_tolerance,
-                gripper_timeout_sec,
-            )
-            .map_err(map_err)
+        let robot = self.shared()?;
+        let command = move || {
+            robot
+                .lock()
+                .map_err(|_| PyRuntimeError::new_err("robot mutex poisoned"))?
+                .set_robot_state(
+                    target_joints.as_deref(),
+                    gripper_value,
+                    speed,
+                    gripper_speed,
+                    wait_for_completion,
+                    joint_tolerance,
+                    converge_timeout,
+                    max_joint_accel_rad_s2,
+                    max_joint_jerk_rad_s3,
+                    stream,
+                    gripper_tolerance,
+                    gripper_timeout_sec,
+                )
+                .map_err(map_err)
+        };
+        // A streaming command can wait for a CAN lock or gripper feedback.
+        // Keep the Python leader reader runnable during that call.
+        if stream && !wait_for_completion {
+            py.allow_threads(command)
+        } else {
+            command()
+        }
     }
 
     #[pyo3(signature = (target_joints, speed=80.0))]
